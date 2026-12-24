@@ -1,0 +1,11 @@
+{
+  "result": "mismatch",
+  "mismatches": [
+    {
+      "account": "bola",
+      "expected": "280",
+      "found": "270"
+    }
+  ],
+  "explanation": "The same as the healthy case, but 10 was taken from bola's final balance on purpose."
+}

@@ -1,0 +1,28 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: false
+      - run: test -z "$(gofmt -l .)"
+      - run: go vet ./...
+      - run: go test -race ./...
+      - name: Every sample case gives its known answer
+        run: go run ./cmd/ledgersentry verify --sample
+      - name: So does every case in replay-cases
+        run: |
+          git clone --depth 1 https://github.com/ledgersentry/replay-cases /tmp/replay-cases
+          if [ -d /tmp/replay-cases/cases ]; then go run ./cmd/ledgersentry verify /tmp/replay-cases/cases/*/; fi

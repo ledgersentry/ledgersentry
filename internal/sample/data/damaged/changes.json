@@ -1,0 +1,42 @@
+[
+  {
+    "ledger": 101,
+    "changes": [
+      {
+        "kind": "transfer",
+        "from": "ada",
+        "to": "bola",
+        "amount": "50"
+      }
+    ]
+  },
+  {
+    "ledger": 102,
+    "changes": []
+  },
+  {
+    "ledger": 103,
+    "changes": [
+      {
+        "kind": "mint",
+        "to": "bola",
+        "amount": "30"
+      },
+      {
+        "kind": "burn",
+        "from": "ada",
+        "amount": "20"
+      }
+    ]
+  },
+  {
+    "ledger": 104,
+    "changes": [
+      {
+        "kind": "clawback",
+        "from": "chidi",
+        "amount": "40"
+      }
+    ]
+  }
+]

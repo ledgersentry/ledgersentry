@@ -1,0 +1,70 @@
+// Package comparer decides what the tool says about a case.
+package comparer
+
+import (
+	"slices"
+	"strings"
+
+	"github.com/ledgersentry/ledgersentry/internal/amount"
+	"github.com/ledgersentry/ledgersentry/internal/calculator"
+	"github.com/ledgersentry/ledgersentry/internal/ledger"
+)
+
+// Result is one of three answers.
+type Result string
+
+const (
+	Match Result = "match"
+	// Mismatch is a reason to look closer. The cause may be the ledger, the
+	// source of the data or a mistake in this tool.
+	Mismatch Result = "mismatch"
+	// Incomplete means that data is missing. It must never look like a match.
+	Incomplete Result = "incomplete"
+)
+
+// Finding is the answer for one case.
+type Finding struct {
+	Case       string            `json:"case"`
+	Result     Result            `json:"result"`
+	FromLedger uint32            `json:"from_ledger"`
+	ToLedger   uint32            `json:"to_ledger"`
+	Accounts   int               `json:"accounts_checked"`
+	Mismatches []ledger.Mismatch `json:"mismatches"`
+	Reason     string            `json:"reason,omitempty"`
+}
+
+// Check calculates the balances of a case and compares them.
+func Check(c ledger.Case) Finding {
+	f := Finding{Case: c.Name, FromLedger: c.Start.Ledger, ToLedger: c.End.Ledger, Mismatches: []ledger.Mismatch{}}
+	expected, err := calculator.Run(c.Start, c.Steps, c.End.Ledger)
+	if err != nil {
+		f.Result, f.Reason = Incomplete, err.Error()
+		return f
+	}
+	f.Accounts, f.Mismatches = Compare(expected, c.End.Balances)
+	f.Result = Match
+	if len(f.Mismatches) > 0 {
+		f.Result = Mismatch
+	}
+	return f
+}
+
+// Compare looks at every account on either side, so that an account which
+// appears from nowhere, or disappears, is found too.
+func Compare(expected, found map[string]amount.Amount) (int, []ledger.Mismatch) {
+	accounts := map[string]bool{}
+	for a := range expected {
+		accounts[a] = true
+	}
+	for a := range found {
+		accounts[a] = true
+	}
+	out := []ledger.Mismatch{}
+	for a := range accounts {
+		if !expected[a].Equal(found[a]) {
+			out = append(out, ledger.Mismatch{Account: a, Expected: expected[a].String(), Found: found[a].String()})
+		}
+	}
+	slices.SortFunc(out, func(a, b ledger.Mismatch) int { return strings.Compare(a.Account, b.Account) })
+	return len(accounts), out
+}

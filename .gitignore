@@ -1,0 +1,4 @@
+/ledgersentry
+/bin/
+*.out
+.env

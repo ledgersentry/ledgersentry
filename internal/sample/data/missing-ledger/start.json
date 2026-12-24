@@ -1,0 +1,8 @@
+{
+  "ledger": 100,
+  "balances": {
+    "ada": "500",
+    "bola": "200",
+    "chidi": "40"
+  }
+}

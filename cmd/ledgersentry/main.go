@@ -1,0 +1,123 @@
+// Command ledgersentry recalculates token balances and compares them with what
+// the ledger says.
+package main
+
+import (
+	"flag"
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"slices"
+
+	"github.com/ledgersentry/ledgersentry/internal/comparer"
+	"github.com/ledgersentry/ledgersentry/internal/ledger"
+	"github.com/ledgersentry/ledgersentry/internal/report"
+	"github.com/ledgersentry/ledgersentry/internal/sample"
+)
+
+const usage = `ledgersentry recalculates token balances and compares them with the ledger.
+
+Usage:
+  ledgersentry check [--json] <folder>...   check saved ledger data
+  ledgersentry check --sample [--json]      check three small invented cases
+  ledgersentry verify <folder>...           test this tool against known answers
+
+A folder holds start.json, changes.json and end.json. For verify it also holds
+expected.json. Flags go before folders.
+
+Exit codes for check:
+  0  every balance matches
+  1  at least one balance does not match
+  2  wrong usage, or data is missing
+Exit codes for verify:
+  0  every answer is the expected one
+  1  at least one answer is not
+  2  wrong usage, or a case could not be read
+`
+
+func main() { os.Exit(run(os.Args[1:], os.Stdout, os.Stderr)) }
+
+func run(args []string, stdout, stderr io.Writer) int {
+	fail := func(err error) int {
+		fmt.Fprintln(stderr, err)
+		return 2
+	}
+	if len(args) == 0 || (args[0] != "check" && args[0] != "verify") {
+		fmt.Fprint(stderr, usage)
+		return 2
+	}
+	flags := flag.NewFlagSet(args[0], flag.ContinueOnError)
+	flags.SetOutput(stderr)
+	flags.Usage = func() { fmt.Fprint(stderr, usage) }
+	useSample := flags.Bool("sample", false, "use invented cases")
+	asJSON := false
+	if args[0] == "check" {
+		flags.BoolVar(&asJSON, "json", false, "print JSON")
+	}
+	if err := flags.Parse(args[1:]); err != nil {
+		return 2
+	}
+	if *useSample == (flags.NArg() > 0) {
+		fmt.Fprint(stderr, usage)
+		return 2
+	}
+
+	names, open := flags.Args(), func(name string) (fs.FS, error) { return os.DirFS(name), nil }
+	if *useSample {
+		names, open = sample.Names, sample.Folder
+	}
+	var findings []comparer.Finding
+	wrong := 0
+	for _, name := range names {
+		folder, err := open(name)
+		if err != nil {
+			return fail(err)
+		}
+		c, err := ledger.Load(filepath.Base(name), folder)
+		if err != nil {
+			return fail(err)
+		}
+		f := comparer.Check(c)
+		findings = append(findings, f)
+		if args[0] == "verify" {
+			want, err := ledger.LoadExpected(folder)
+			if err != nil {
+				return fail(fmt.Errorf("%s: %w", name, err))
+			}
+			if string(f.Result) == want.Result && slices.Equal(f.Mismatches, want.Mismatches) {
+				fmt.Fprintf(stdout, "ok     %s (%s)\n", f.Case, f.Result)
+				continue
+			}
+			wrong++
+			fmt.Fprintf(stdout, "WRONG  %s\n  expected %s %v\n  got      %s %v\n", f.Case, want.Result, want.Mismatches, f.Result, f.Mismatches)
+		}
+	}
+	if args[0] == "verify" {
+		return min(wrong, 1)
+	}
+
+	print := report.Text
+	if asJSON {
+		print = report.JSON
+	}
+	if err := print(stdout, findings); err != nil {
+		return fail(err)
+	}
+	return exitCode(findings)
+}
+
+// exitCode lets a scheduled job react. A mismatch outranks missing data.
+func exitCode(findings []comparer.Finding) int {
+	code := 0
+	for _, f := range findings {
+		switch f.Result {
+		case comparer.Mismatch:
+			return 1
+		case comparer.Incomplete:
+			code = 2
+		}
+	}
+	return code
+}

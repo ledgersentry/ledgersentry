@@ -2,13 +2,13 @@
 
 **Recalculates Stellar balances independently and reports when they do not match the ledger.**
 
-![Status](https://img.shields.io/badge/status-design%20stage-orange.svg) [![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
+![Status](https://img.shields.io/badge/status-early%20version-yellow.svg) [![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 
-> **Status:** design stage. There is no working code yet. This is the hardest of our projects, so the first version is deliberately tiny.
+> **Status:** the calculation works on saved data. The tool **cannot read the real Stellar network yet**; that is the most important next step.
 
 ## Contents
 
-[Problem](#the-problem) · [Solution](#the-solution) · [How it will work](#how-it-will-work) · [Results](#what-the-results-will-mean) · [Example](#a-worked-example) · [Roadmap](#roadmap) · [Contributing](#contributing)
+[Problem](#the-problem) · [Solution](#the-solution) · [Quick start](#quick-start) · [How it works](#how-it-works) · [Results](#what-the-results-mean) · [Example](#a-worked-example) · [Roadmap](#roadmap) · [Contributing](#contributing)
 
 ## The problem
 
@@ -18,11 +18,55 @@ Validators check that they agree **with each other**. If they all run the same s
 
 ## The solution
 
-`ledgersentry` will be that second opinion. It takes balances at one moment, applies every recorded change, and works out what the balances should be later. Then it compares the result with what the ledger says.
+`ledgersentry` is meant to be that second opinion. It takes balances at one moment, applies every recorded change, and works out what the balances should be later. Then it compares the result with what the ledger says.
 
 It is the check a shop does at closing time: money at opening, plus sales, minus refunds, should equal money in the drawer.
 
-## How it will work
+## Quick start
+
+You need [Go](https://go.dev/dl/) 1.25 or newer. No account or key is needed.
+
+```bash
+git clone https://github.com/ledgersentry/ledgersentry
+cd ledgersentry
+go run ./cmd/ledgersentry check --sample
+```
+
+```text
+healthy: match
+  3 accounts, ledgers 100 to 104
+damaged: mismatch
+  3 accounts, ledgers 100 to 104
+  bola: expected 280, the ledger says 270
+missing-ledger: incomplete
+  expected ledger 102 but found 103, so no conclusion is possible
+```
+
+| Command | What it does |
+|---|---|
+| `ledgersentry check <folder>...` | Checks saved ledger data |
+| `ledgersentry verify <folder>...` | Tests the tool itself against known answers |
+
+Add `--json` to `check` for output another program can read. Flags go before folders.
+
+| Exit code of `check` | Meaning |
+|---|---|
+| 0 | Every balance matches |
+| 1 | At least one balance does not match |
+| 2 | Wrong usage, or data is missing |
+
+### What a folder holds
+
+| File | Content |
+|---|---|
+| `start.json` | Balances before |
+| `changes.json` | Every ledger in the range, with its changes. Quiet ledgers are listed too |
+| `end.json` | Balances after, as the ledger reports them |
+| `expected.json` | The known answer, only for `verify` |
+
+[The samples](internal/sample/data) show the format. [replay-cases](https://github.com/ledgersentry/replay-cases) has more.
+
+## How it works
 
 ```mermaid
 flowchart LR
@@ -38,7 +82,8 @@ flowchart LR
 
 | Part | Job | Input | Output |
 |---|---|---|---|
-| `source` | Read ledger data | Network or saved files, ledger range | Balances and changes |
+| `ledger` | Read and check saved data | Folder | Balances and changes |
+| `amount` | Hold amounts exactly | Digits as text | Whole numbers up to 2^127 − 1 |
 | `calculator` | Do the sums, without using the network | Starting balances and changes | Expected balances |
 | `comparer` | Find differences | Expected and actual balances | List of mismatches |
 | `report` | Print the answer | Result | Text or JSON |
@@ -48,13 +93,14 @@ flowchart LR
 - **One token and a short period first.** A small check that is right is worth more than a large one nobody can trust.
 - **Do not reuse Stellar Core's own calculation.** Sharing the code would mean sharing its bugs, and the second opinion would be worthless.
 - **Exact whole numbers only.** Token amounts can be larger than ordinary number types hold, and rounding would create false mismatches.
-- **A gap in the data stops the check.** A result from incomplete data is reported as "incomplete".
+- **A gap in the data stops the check.** Every ledger must be listed, even one in which nothing happened. Otherwise a missing ledger would look like a quiet one.
+- **Amounts are text in every file.** Many programs round large JSON numbers without a warning, so a JSON number is refused.
 
 ### Open question
 
 Different sources offer different trade-offs. A public RPC server is easy to use but keeps only recent history. Ledger archives go back much further but are harder to read. The first design issue will choose one and record why.
 
-## What the results will mean
+## What the results mean
 
 | Result | Meaning |
 |---|---|
@@ -77,37 +123,47 @@ The amounts are invented.
 | Ledger says | 450 | 270 |
 | **Result** | match | **mismatch: 10 missing** |
 
-## First version
+## What works and what does not
 
-It is finished when all of these are true:
+| Works now | Not yet |
+|---|---|
+| Sending, creating, destroying and clawing back tokens | Reading the real network |
+| Finding any wrong balance, even by 1 | Balances of XLM and classic assets with fees and offers |
+| Refusing data with a missing ledger | Restored archive data |
+| Text and JSON output | Continuous checks and alerts |
 
-- [ ] One command checks one token over a short range from saved data.
-- [ ] Sending, creating, destroying and clawing back tokens are all covered by tests.
-- [ ] Tests damage a balance on purpose, and the tool finds it every time.
-- [ ] A missing ledger gives "incomplete", never "match".
-- [ ] Very large amounts are tested.
+A test damages every balance in turn, by the smallest possible amount, and the tool must find each one. A checker that has never caught an error has not been shown to work.
 
-The third point matters most. A checker that has never caught an error has not been shown to work.
-
-Planned layout:
+## Project structure
 
 ```text
-cmd/ledgersentry/      command line
-internal/source/       read ledger data
-internal/calculator/   apply changes to balances
-internal/comparer/     find differences
+cmd/ledgersentry/      command line and exit codes
+internal/amount/       exact token amounts
+internal/ledger/       reads and checks saved data
+internal/calculator/   works out what balances should be
+internal/comparer/     finds differences and chooses the answer
 internal/report/       text and JSON
-testdata/              small saved ranges
+internal/sample/       three invented cases
 ```
 
-Planned language: Go, because Stellar publishes official Go code for reading ledger data.
+The code uses only Go's standard library.
+
+## Tests
+
+```bash
+go vet ./...
+go test -race ./...
+go run ./cmd/ledgersentry verify --sample
+```
+
+On GitHub, the tool must also give the right answer for every case in [replay-cases](https://github.com/ledgersentry/replay-cases).
 
 ## Roadmap
 
 | Stage | Work |
 |---|---|
-| 1. The sums | One token, saved data, damage added on purpose |
-| 2. Real data | Read a short mainnet range (reading is free) |
+| 1. The sums (done) | One token, saved data, damage added on purpose |
+| 2. Real data (next) | Read a short mainnet range (reading is free) |
 | 3. Known cases | [replay-cases](https://github.com/ledgersentry/replay-cases), including the 2025 bug |
 | 4. More records | Other tokens and record types, and restored archive data |
 | 5. Keep watch | Continuous checks, alerts and a [status page](https://github.com/ledgersentry/web) |

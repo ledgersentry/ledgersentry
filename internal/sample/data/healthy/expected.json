@@ -1,0 +1,4 @@
+{
+  "result": "match",
+  "explanation": "ada: 500 - 50 - 20 = 430. bola: 200 + 50 + 30 = 280. chidi: 40 - 40 = 0, and an account with nothing is not listed."
+}

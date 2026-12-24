@@ -4,9 +4,14 @@ Thank you for helping. You should be able to go from this page to a useful first
 
 ## Set up
 
-There is no code to run yet. Read the README, then comment on an issue or open one to discuss the design.
+You need [Go](https://go.dev/dl/) 1.25 or newer.
 
-The first version will be written in Go.
+```bash
+go test -race ./...
+go run ./cmd/ledgersentry check --sample
+```
+
+Both work offline and without a key. Run `gofmt -w .` and `go vet ./...` before you push.
 
 ## Pick an issue
 
