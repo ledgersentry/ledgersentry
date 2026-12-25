@@ -151,6 +151,8 @@ type server struct {
 	behind     int
 	busy       int
 	full       bool
+	moves      bool // a new ledger closes before every reading of balances
+	forgets    bool // one balance is missing from the answer
 }
 
 func (s *server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -178,9 +180,15 @@ func (s *server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.now++
 		result = map[string]any{"sequence": s.now}
 	case "getLedgerEntries":
+		if s.moves {
+			s.now++
+		}
 		account := map[string]any{"key": s.v.AccountKey, "xdr": s.v.Account500}
 		held := map[string]any{"key": s.v.ContractKey, "xdr": s.v.ContractBig}
 		result = map[string]any{"latestLedger": s.now, "entries": []any{account, held}}
+		if s.forgets {
+			result.(map[string]any)["entries"] = []any{account}
+		}
 	case "getEvents":
 		var events []any
 		add := func(name string, ledger uint32) {
@@ -217,7 +225,7 @@ func run(t *testing.T, change func(*server)) (ledger.Case, error) {
 	h := httptest.NewServer(s)
 	defer h.Close()
 	c := Client{URL: h.URL, Wait: func(context.Context, time.Duration) error { return nil }}
-	return c.Fetch(t.Context(), Request{Network: "mainnet", Asset: usdc, Ledgers: 5, Accounts: 10})
+	return c.Fetch(t.Context(), Request{Network: "mainnet", Asset: usdc, Ledgers: 5, Accounts: 10}, nil)
 }
 
 func TestFetchIsReadBackByCheck(t *testing.T) {

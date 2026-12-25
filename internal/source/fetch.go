@@ -36,7 +36,10 @@ const lookBack = 120
 //
 // An RPC server can give only today's balances. That is why the start is read
 // first and the tool then has to wait, instead of asking for the past.
-func (c Client) Fetch(ctx context.Context, r Request) (ledger.Case, error) {
+//
+// If second is not nil, it is asked for the same balances at the same two
+// ledgers. If it fails, the case says so and is still complete.
+func (c Client) Fetch(ctx context.Context, r Request, second *Client) (ledger.Case, error) {
 	n, ok := Networks[r.Network]
 	if !ok {
 		return ledger.Case{}, fmt.Errorf("unknown network %q", r.Network)
@@ -63,8 +66,13 @@ func (c Client) Fetch(ctx context.Context, r Request) (ledger.Case, error) {
 		return ledger.Case{}, fmt.Errorf("nobody moved %s in the last %d ledgers, so there is nothing to follow", r.Asset.Code, lookBack)
 	}
 
-	first, err := c.balances(ctx, r.Asset, contract, holders)
+	read := func(from Client) (ledger.Balances, error) { return from.balances(ctx, r.Asset, contract, holders) }
+	other := newWitness(ctx, second, n.Passphrase)
+	first, err := read(c)
 	if err != nil {
+		return ledger.Case{}, err
+	}
+	if first, err = other.compare(ctx, c, first, read); err != nil {
 		return ledger.Case{}, err
 	}
 	target := first.Ledger + uint32(r.Ledgers)
@@ -79,8 +87,11 @@ func (c Client) Fetch(ctx context.Context, r Request) (ledger.Case, error) {
 			return ledger.Case{}, err
 		}
 	}
-	last, err := c.balances(ctx, r.Asset, contract, holders)
+	last, err := read(c)
 	if err != nil {
+		return ledger.Case{}, err
+	}
+	if last, err = other.compare(ctx, c, last, read); err != nil {
 		return ledger.Case{}, err
 	}
 	// A public address can lead to several servers. One of them may be behind.
@@ -96,7 +107,7 @@ func (c Client) Fetch(ctx context.Context, r Request) (ledger.Case, error) {
 	if err != nil {
 		return ledger.Case{}, err
 	}
-	return ledger.Case{Name: r.Asset.Code, Start: first, Steps: steps, End: last}, nil
+	return ledger.Case{Name: r.Asset.Code, Start: first, Steps: steps, End: last, Second: other.result()}, nil
 }
 
 // active lists the accounts and contracts that moved the asset most recently.
@@ -229,7 +240,11 @@ func Save(dir string, c ledger.Case) error {
 	if err := os.Mkdir(dir, 0o755); err != nil {
 		return err
 	}
-	for name, value := range map[string]any{"start.json": c.Start, "changes.json": c.Steps, "end.json": c.End} {
+	files := map[string]any{"start.json": c.Start, "changes.json": c.Steps, "end.json": c.End}
+	if c.Second != nil {
+		files["second.json"] = c.Second
+	}
+	for name, value := range files {
 		data, err := json.MarshalIndent(value, "", " ")
 		if err != nil {
 			return err

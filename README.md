@@ -63,7 +63,7 @@ Add `--json` to `check` for output another program can read. Flags go before fol
 |---|---|
 | 0 | Every balance matches |
 | 1 | At least one balance does not match |
-| 2 | Wrong usage, or data is missing |
+| 2 | Wrong usage, data is missing, or two servers disagree |
 
 ### What a folder holds
 
@@ -72,6 +72,7 @@ Add `--json` to `check` for output another program can read. Flags go before fol
 | `start.json` | Balances before |
 | `changes.json` | Every ledger in the range, with its changes. Quiet ledgers are listed too |
 | `end.json` | Balances after, as the ledger reports them |
+| `second.json` | Optional: the same balances from another server, or why there are none |
 | `expected.json` | The known answer, only for `verify` |
 
 [The samples](internal/sample/data) show the format. [replay-cases](https://github.com/ledgersentry/replay-cases) has more.
@@ -84,6 +85,15 @@ This reads mainnet, takes about a minute and needs no key. Give the asset as `CO
 go run ./cmd/ledgersentry fetch --asset USDC:GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN --out real/USDC
 go run ./cmd/ledgersentry check real/USDC
 ```
+
+Give `--rpc` twice to compare the balances of two servers. Stellar [lists public ones](https://developers.stellar.org/docs/data/apis/rpc/providers):
+
+```bash
+go run ./cmd/ledgersentry fetch --asset USDC:GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN --out real/USDC2 \
+  --rpc https://mainnet.sorobanrpc.com --rpc https://soroban-rpc.mainnet.stellar.gateway.fm
+```
+
+If they disagree about one ledger, the answer is `disagreement`. If one of them fails, the other is used alone and the answer says so.
 
 `check` also says how many of the followed balances moved. A match means little if none did.
 
@@ -99,6 +109,7 @@ flowchart LR
     F --> G[match]
     F --> H[mismatch<br/>account, expected, found]
     F --> I[incomplete]
+    F --> J[disagreement<br/>between two servers]
 ```
 
 | Part | Job | Input | Output |
@@ -124,7 +135,8 @@ flowchart LR
 This has limits you should know:
 
 - It follows up to 200 accounts that moved the asset in the last few minutes. The server gives no list of all holders.
-- Balances and changes come from the same server. If that server is wrong in both, we cannot see it.
+- With one server, balances and changes come from the same place. If it is wrong in both, we cannot see it. With two, the balances are compared, but the changes still come from one.
+- Two servers can have the same owner or the same bug. Different names do not prove that they are independent.
 - XLM is left out, because every transaction pays a fee in it.
 
 ## What the results mean
@@ -134,6 +146,7 @@ This has limits you should know:
 | match | Every balance in the checked range equals our calculation |
 | mismatch | At least one differs. The cause may be the ledger, the data source or **our own bug** |
 | incomplete | Some data was missing, so no conclusion is possible |
+| disagreement | Two servers gave different balances for the same ledger. At least one is wrong, and we cannot tell which |
 
 A mismatch is a reason to investigate. We will repeat it with a second data source, and report it privately to the Stellar Development Foundation, before saying anything in public.
 
@@ -157,7 +170,7 @@ The amounts are invented.
 | Reading issued assets such as USDC from mainnet or testnet | Every holder of an asset, and ledgers from the past |
 | Sending, creating, destroying and clawing back tokens | Tokens with their own contract code |
 | Finding any wrong balance, even by 1 | Balances of XLM and classic assets with fees and offers |
-| Refusing data with a missing ledger | Restored archive data |
+| Comparing the balances of two servers, and refusing data with a missing ledger | Restored archive data |
 | Text and JSON output | Continuous checks and alerts |
 
 A test damages every balance in turn, by the smallest possible amount, and the tool must find each one. A checker that has never caught an error has not been shown to work.

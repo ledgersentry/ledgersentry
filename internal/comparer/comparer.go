@@ -11,7 +11,7 @@ import (
 	"github.com/ledgersentry/ledgersentry/internal/ledger"
 )
 
-// Result is one of three answers.
+// Result is one of four answers.
 type Result string
 
 const (
@@ -21,7 +21,18 @@ const (
 	Mismatch Result = "mismatch"
 	// Incomplete means that data is missing. It must never look like a match.
 	Incomplete Result = "incomplete"
+	// Disagreement means that two servers gave different balances for the same
+	// ledger. At least one of them is wrong, so no sum can be trusted.
+	Disagreement Result = "disagreement"
 )
+
+// Difference is one account for which two servers gave different balances.
+type Difference struct {
+	Ledger  uint32 `json:"ledger"`
+	Account string `json:"account"`
+	First   string `json:"first"`
+	Second  string `json:"second"`
+}
 
 // Finding is the answer for one case.
 type Finding struct {
@@ -35,11 +46,28 @@ type Finding struct {
 	Moved      int               `json:"accounts_moved"`
 	Mismatches []ledger.Mismatch `json:"mismatches"`
 	Reason     string            `json:"reason,omitempty"`
+	// Servers is how many servers gave the balances: 2, or 1 if the second one
+	// failed. It is left out if only one was asked.
+	Servers int `json:"servers,omitempty"`
+	// SecondFailed says why the second server was not used.
+	SecondFailed string       `json:"second_failed,omitempty"`
+	Differences  []Difference `json:"differences,omitempty"`
 }
 
 // Check calculates the balances of a case and compares them.
 func Check(c ledger.Case) Finding {
 	f := Finding{Case: c.Name, FromLedger: c.Start.Ledger, ToLedger: c.End.Ledger, Mismatches: []ledger.Mismatch{}}
+	if s := c.Second; s != nil && s.Failed != "" {
+		f.Servers, f.SecondFailed = 1, s.Failed
+	} else if s != nil {
+		f.Servers = 2
+		f.Differences = append(differences(c.Start, *s.Start), differences(c.End, *s.End)...)
+		if len(f.Differences) > 0 {
+			f.Accounts = len(c.Start.Balances)
+			f.Result, f.Reason = Disagreement, "two servers gave different balances for the same ledger"
+			return f
+		}
+	}
 	expected, err := calculator.Run(c.Start, c.Steps, c.End.Ledger)
 	if err != nil {
 		f.Result, f.Reason = Incomplete, err.Error()
@@ -61,6 +89,15 @@ func Check(c ledger.Case) Finding {
 		f.Result = Mismatch
 	}
 	return f
+}
+
+func differences(first, second ledger.Balances) []Difference {
+	var out []Difference
+	_, found := Compare(first.Balances, second.Balances)
+	for _, m := range found {
+		out = append(out, Difference{Ledger: first.Ledger, Account: m.Account, First: m.Expected, Second: m.Found})
+	}
+	return out
 }
 
 // Compare looks at every account on either side, so that an account which

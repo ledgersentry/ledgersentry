@@ -70,9 +70,46 @@ type Case struct {
 	Start Balances
 	Steps []Ledger
 	End   Balances
+	// Second is nil if nobody tried to ask another server.
+	Second *Second
 }
 
-// Load reads start.json, changes.json and end.json from a folder.
+// Second holds the same balances as another server gave them, or why there are
+// none.
+type Second struct {
+	Server string    `json:"server"`
+	Start  *Balances `json:"start,omitempty"`
+	End    *Balances `json:"end,omitempty"`
+	// Failed says why only one server was used.
+	Failed string `json:"failed,omitempty"`
+}
+
+func (s Second) validate(c Case) error {
+	if s.Server == "" {
+		return errors.New("second.json: server is missing")
+	}
+	if s.Failed != "" {
+		if s.Start != nil || s.End != nil {
+			return errors.New("second.json: a server that failed has no balances")
+		}
+		return nil
+	}
+	if s.Start == nil || s.End == nil {
+		return errors.New("second.json: start and end are both needed")
+	}
+	for _, pair := range [][2]Balances{{c.Start, *s.Start}, {c.End, *s.End}} {
+		if pair[0].Ledger != pair[1].Ledger {
+			return fmt.Errorf("second.json: ledger %d cannot be compared with ledger %d", pair[1].Ledger, pair[0].Ledger)
+		}
+		if pair[0].Partial != pair[1].Partial || (pair[0].Partial && !sameAccounts(pair[0], pair[1])) {
+			return errors.New("second.json: it must list the same accounts as the first server")
+		}
+	}
+	return nil
+}
+
+// Load reads start.json, changes.json and end.json from a folder, and
+// second.json if there is one.
 func Load(name string, folder fs.FS) (Case, error) {
 	c := Case{Name: name}
 	for file, into := range map[string]any{"start.json": &c.Start, "changes.json": &c.Steps, "end.json": &c.End} {
@@ -85,6 +122,17 @@ func Load(name string, folder fs.FS) (Case, error) {
 	}
 	if err := c.samePeople(); err != nil {
 		return Case{}, fmt.Errorf("%s: %w", name, err)
+	}
+	switch err := read(folder, "second.json", &c.Second); {
+	case errors.Is(err, fs.ErrNotExist):
+	case err != nil:
+		return Case{}, fmt.Errorf("%s: %w", name, err)
+	case c.Second == nil:
+		return Case{}, fmt.Errorf("%s: second.json is empty", name)
+	default:
+		if err := c.Second.validate(c); err != nil {
+			return Case{}, fmt.Errorf("%s: %w", name, err)
+		}
 	}
 	for _, step := range c.Steps {
 		for _, change := range step.Changes {
@@ -103,18 +151,19 @@ func (c Case) samePeople() error {
 	if c.Start.Partial != c.End.Partial {
 		return errors.New("start.json and end.json must both be partial, or neither")
 	}
-	if !c.Start.Partial {
-		return nil
-	}
-	same := len(c.Start.Balances) == len(c.End.Balances)
-	for account := range c.Start.Balances {
-		_, ok := c.End.Balances[account]
-		same = same && ok
-	}
-	if !same {
+	if c.Start.Partial && !sameAccounts(c.Start, c.End) {
 		return errors.New("a partial case must list the same accounts in start.json and end.json")
 	}
 	return nil
+}
+
+func sameAccounts(a, b Balances) bool {
+	same := len(a.Balances) == len(b.Balances)
+	for account := range a.Balances {
+		_, ok := b.Balances[account]
+		same = same && ok
+	}
+	return same
 }
 
 // Expected is the answer that a correct checker must give for a case.

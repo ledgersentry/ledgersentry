@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"time"
 )
 
@@ -92,6 +93,11 @@ func (c Client) once(ctx context.Context, method string, params, result any) err
 	}
 	resp, err := client.Do(req)
 	if err != nil {
+		// The usual message repeats the whole address, which can hold a key.
+		var u *url.Error
+		if errors.As(err, &u) {
+			err = u.Err
+		}
 		return fmt.Errorf("%s: %w", method, err)
 	}
 	defer resp.Body.Close()
@@ -134,7 +140,7 @@ func (c Client) checkNetwork(ctx context.Context, passphrase string) error {
 		return err
 	}
 	if info.Passphrase != passphrase {
-		return fmt.Errorf("the server at %s serves a different network", c.URL)
+		return fmt.Errorf("the server at %s serves a different network", Host(c.URL))
 	}
 	return nil
 }
