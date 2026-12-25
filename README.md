@@ -4,7 +4,7 @@
 
 [![CI](https://github.com/ledgersentry/ledgersentry/actions/workflows/ci.yml/badge.svg)](https://github.com/ledgersentry/ledgersentry/actions/workflows/ci.yml) ![Status](https://img.shields.io/badge/status-early%20version-yellow.svg) [![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 
-> **Status:** the calculation works on saved data. The tool **cannot read the real Stellar network yet**; that is the most important next step. The [status page](https://github.com/ledgersentry/web) is built but not published.
+> **Status:** the tool recalculates real balances of assets such as USDC on mainnet, for up to 200 recently active accounts and a few minutes at a time. It does not check XLM, a whole token or older history yet. The [status page](https://github.com/ledgersentry/web) is built but not published.
 
 ## Contents
 
@@ -30,7 +30,7 @@ It is the check a shop does at closing time: money at opening, plus sales, minus
 | Exchange or token issuer | Do the balances add up after an incident? |
 | Protocol developer | Does a new version still give the right balances? |
 
-These are the goals. Until the tool can read the real network, it answers them only for saved data.
+Today it answers these only for the accounts it follows and the ledgers it reads.
 
 ## Quick start
 
@@ -76,6 +76,17 @@ Add `--json` to `check` for output another program can read. Flags go before fol
 
 [The samples](internal/sample/data) show the format. [replay-cases](https://github.com/ledgersentry/replay-cases) has more.
 
+### Check a real asset
+
+This reads mainnet, takes about a minute and needs no key. Give the asset as `CODE:ISSUER`:
+
+```bash
+go run ./cmd/ledgersentry fetch --asset USDC:GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN --out real/USDC
+go run ./cmd/ledgersentry check real/USDC
+```
+
+`fetch` also says how many of the followed balances moved. A match means little if none did.
+
 ## How it works
 
 ```mermaid
@@ -106,9 +117,15 @@ flowchart LR
 - **A gap in the data stops the check.** Every ledger must be listed, even one in which nothing happened. Otherwise a missing ledger would look like a quiet one.
 - **Amounts are text in every file.** Many programs round large JSON numbers without a warning, so a JSON number is refused.
 
-### Open question
+### Where real data comes from
 
-Different sources offer different trade-offs. A public RPC server is easy to use but keeps only recent history. Ledger archives go back much further but are harder to read. The first design issue will choose one and record why.
+`fetch` asks a public RPC server, because anybody can use one without a key. Such a server knows only the balances of today. The tool therefore reads the balances, waits, reads them again, and reads every change in between. The other choice, full ledger archives, goes back years but is much harder to read. It is the next stage.
+
+This has limits you should know:
+
+- It follows up to 200 accounts that moved the asset in the last few minutes. The server gives no list of all holders.
+- Balances and changes come from the same server. If that server is wrong in both, we cannot see it.
+- XLM is left out, because every transaction pays a fee in it.
 
 ## What the results mean
 
@@ -137,7 +154,8 @@ The amounts are invented.
 
 | Works now | Not yet |
 |---|---|
-| Sending, creating, destroying and clawing back tokens | Reading the real network |
+| Reading issued assets such as USDC from mainnet or testnet | Every holder of an asset, and ledgers from the past |
+| Sending, creating, destroying and clawing back tokens | Tokens with their own contract code |
 | Finding any wrong balance, even by 1 | Balances of XLM and classic assets with fees and offers |
 | Refusing data with a missing ledger | Restored archive data |
 | Text and JSON output | Continuous checks and alerts |
@@ -154,6 +172,7 @@ internal/calculator/   works out what balances should be
 internal/comparer/     finds differences and chooses the answer
 internal/report/       text and JSON
 internal/sample/       three invented cases
+internal/source/       reads real balances and changes, without a key
 ```
 
 The code uses only Go's standard library.
@@ -175,10 +194,11 @@ On GitHub, the tool must also give the right answer for every case in [replay-ca
 | Stage | Work |
 |---|---|
 | 1. The sums (done) | One token, saved data, damage added on purpose |
-| 2. Real data (next) | Read a short mainnet range (reading is free) |
-| 3. Known cases | [replay-cases](https://github.com/ledgersentry/replay-cases), including the 2025 bug |
-| 4. More records | Other tokens and record types, and restored archive data |
-| 5. Keep watch | Continuous checks, alerts and a [status page](https://github.com/ledgersentry/web) |
+| 2. Real data (done) | Read a short mainnet range for one issued asset |
+| 3. Complete data (next) | Read ledger archives, so that every holder and older ledgers can be checked |
+| 4. Known cases | [replay-cases](https://github.com/ledgersentry/replay-cases), including the 2025 bug |
+| 5. More records | Other tokens and record types, and restored archive data |
+| 6. Keep watch | Continuous checks, alerts and a [status page](https://github.com/ledgersentry/web) |
 
 ## Similar work
 

@@ -28,3 +28,11 @@ jobs:
           /tmp/ledgersentry fetch --asset EURC:GDHU6WRG4IEQXM5NZ4BMPKOXHW76MZM4Y2IEMFDVXBSDP6SJY4ITNPP2 --out /tmp/real/EURC
           /tmp/ledgersentry fetch --asset AQUA:GBNZILSTVQZ4R7IKQDGHYGY2QXL5QOFJYQMXPKWRRM5PAV7Y4M67AQUA --out /tmp/real/AQUA
       - run: /tmp/ledgersentry check /tmp/real/*
+      - name: Without the changes, real data must not match
+        run: |
+          cp -r /tmp/real/USDC /tmp/damaged
+          jq 'map(.changes = [])' /tmp/real/USDC/changes.json > /tmp/damaged/changes.json
+          code=0
+          /tmp/ledgersentry check --json /tmp/damaged > /tmp/damaged.json || code=$?
+          jq -r '"\(.[0].mismatches | length) mismatches of \(.[0].accounts_checked) accounts"' /tmp/damaged.json
+          test "$code" -eq 1

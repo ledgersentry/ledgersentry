@@ -167,12 +167,19 @@ func fetch(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, err)
 		return 2
 	}
-	changes := 0
+	// A match says little when none of the followed balances moved, so the
+	// number that did is shown.
+	changes, moved := 0, 0
 	for _, step := range c.Steps {
 		changes += len(step.Changes)
 	}
-	fmt.Fprintf(stdout, "%s on %s: %d accounts, ledgers %d to %d, %d changes\n  from %s\n  saved in %s\n",
-		*asset, *network, len(c.Start.Balances), c.Start.Ledger, c.End.Ledger, changes, n.RPCURL, *out)
+	for account, before := range c.Start.Balances {
+		if !before.Equal(c.End.Balances[account]) {
+			moved++
+		}
+	}
+	fmt.Fprintf(stdout, "%s on %s: ledgers %d to %d\n  %d accounts followed, %d of their balances moved, %d changes in total\n  from %s\n  saved in %s\n",
+		*asset, *network, c.Start.Ledger, c.End.Ledger, len(c.Start.Balances), moved, changes, n.RPCURL, *out)
 	return 0
 }
 

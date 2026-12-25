@@ -10,9 +10,29 @@
 | `internal/ledger` | `Load`, `Case`, `Balances`, `Ledger`, `Change` | No |
 | `internal/calculator` | `Run`, `GapError` | No |
 | `internal/comparer` | `Check`, `Compare`, `Finding`, `Result` | No |
+| `internal/source` | `Client.Fetch`, `Save`, `ParseAsset` | Yes, to read only |
 | `internal/report` | `Text`, `JSON` | No |
 
-Nothing uses the network yet. A future reader should produce a `ledger.Case`. The calculation then does not need to change.
+`source` produces a `ledger.Case` and saves it as a folder. The calculation does not know whether a case is real or invented, and a real one can be checked again later without the network.
+
+## How real data is read
+
+```mermaid
+sequenceDiagram
+    participant F as source
+    participant S as RPC server
+    F->>S: which network is this?
+    F->>S: who moved the asset recently?
+    F->>S: balances of those accounts
+    S-->>F: all from one ledger, A
+    F->>F: wait
+    F->>S: the same balances again
+    S-->>F: all from one ledger, B
+    F->>S: every event from A+1 to B
+    F->>F: list each ledger, also the quiet ones
+```
+
+All balances of one reading come from a single answer, so they belong to the same ledger. That is why at most 200 accounts are followed.
 
 ## What a case looks like
 
@@ -25,7 +45,7 @@ A case is a folder:
 | `end.json` | The balances that the ledger reports at the end |
 | `expected.json` | Only for `verify`: the known answer, and how a person worked it out |
 
-An account that is not listed holds nothing.
+An account that is not listed holds nothing. The exception is a case with `"partial": true` in `start.json` and `end.json`: there only the listed accounts were read, and nothing is said about others. `fetch` always writes such a case.
 
 | Kind of change | Takes from | Gives to |
 |---|---|---|
@@ -40,6 +60,8 @@ An account that is not listed holds nothing.
 |---|---|
 | A ledger is missing, repeated or out of order | `incomplete` |
 | A file has an unknown field, an unknown kind or the wrong accounts | The case is refused |
+| The server serves another network, keeps too little history or is too far behind | `fetch` stops and writes no folder |
+| An event has a name or a shape that is not known | `fetch` stops, because the event could be a change |
 | An amount is a JSON number instead of text | The case is refused, because the number may already be rounded |
 
 Exit codes for `check`: `0` every balance matches, `1` at least one does not, `2` wrong usage or missing data.
@@ -57,7 +79,8 @@ Exit codes for `check`: `0` every balance matches, `1` at least one does not, `2
 | Task | Files |
 |---|---|
 | Add a kind of change | `Kind` and `validate` in `internal/ledger/ledger.go`, the sums in `internal/calculator`, and a case in [replay-cases](https://github.com/ledgersentry/replay-cases) |
-| Read real ledger data | A new package that returns a `ledger.Case` |
+| Read from another kind of source | A new package that returns a `ledger.Case`, like `internal/source` |
+| Understand another kind of event or holder | `internal/source/fetch.go` and `xdr.go`, with a value from the official SDK in `testdata/make.py` |
 | Add an output format | `internal/report`, then a flag in `cmd/ledgersentry/main.go` |
 | Add a test case | [replay-cases](https://github.com/ledgersentry/replay-cases) |
 
