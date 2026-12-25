@@ -3,18 +3,23 @@
 package main
 
 import (
+	"context"
 	"flag"
 	"fmt"
 	"io"
 	"io/fs"
+	"net/http"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"slices"
+	"time"
 
 	"github.com/ledgersentry/ledgersentry/internal/comparer"
 	"github.com/ledgersentry/ledgersentry/internal/ledger"
 	"github.com/ledgersentry/ledgersentry/internal/report"
 	"github.com/ledgersentry/ledgersentry/internal/sample"
+	"github.com/ledgersentry/ledgersentry/internal/source"
 )
 
 const usage = `ledgersentry recalculates token balances and compares them with the ledger.
@@ -23,6 +28,13 @@ Usage:
   ledgersentry check [--json] <folder>...   check saved ledger data
   ledgersentry check --sample [--json]      check three small invented cases
   ledgersentry verify <folder>...           test this tool against known answers
+  ledgersentry fetch --asset CODE:ISSUER --out FOLDER
+      [--network mainnet|testnet] [--ledgers N] [--accounts N] [--rpc URL]
+      read real balances and changes from the network, for check
+
+fetch follows accounts that moved the asset a short time ago. It reads their
+balances, waits for N ledgers (default 12, about a minute), and reads them
+again. It needs no key and changes nothing.
 
 A folder holds start.json, changes.json and end.json. For verify it also holds
 expected.json. Flags go before folders.
@@ -35,6 +47,9 @@ Exit codes for verify:
   0  every answer is the expected one
   1  at least one answer is not
   2  wrong usage, or a case could not be read
+Exit codes for fetch:
+  0  the folder is complete
+  2  wrong usage, or something could not be read; no folder is written
 `
 
 func main() { os.Exit(run(os.Args[1:], os.Stdout, os.Stderr)) }
@@ -43,6 +58,9 @@ func run(args []string, stdout, stderr io.Writer) int {
 	fail := func(err error) int {
 		fmt.Fprintln(stderr, err)
 		return 2
+	}
+	if len(args) > 0 && args[0] == "fetch" {
+		return fetch(args[1:], stdout, stderr)
 	}
 	if len(args) == 0 || (args[0] != "check" && args[0] != "verify") {
 		fmt.Fprint(stderr, usage)
@@ -106,6 +124,56 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return fail(err)
 	}
 	return exitCode(findings)
+}
+
+func fetch(args []string, stdout, stderr io.Writer) int {
+	flags := flag.NewFlagSet("fetch", flag.ContinueOnError)
+	flags.SetOutput(stderr)
+	flags.Usage = func() { fmt.Fprint(stderr, usage) }
+	asset := flags.String("asset", "", "CODE:ISSUER")
+	out := flags.String("out", "", "new folder")
+	network := flags.String("network", "mainnet", "mainnet or testnet")
+	ledgers := flags.Int("ledgers", 12, "shortest range")
+	accounts := flags.Int("accounts", source.MaxAccounts, "most accounts to follow")
+	rpc := flags.String("rpc", "", "another RPC server")
+	if err := flags.Parse(args); err != nil {
+		return 2
+	}
+	n, known := source.Networks[*network]
+	if flags.NArg() > 0 || *out == "" || !known || *ledgers < 1 || *ledgers > 1000 || *accounts < 1 || *accounts > source.MaxAccounts {
+		fmt.Fprint(stderr, usage)
+		return 2
+	}
+	a, err := source.ParseAsset(*asset)
+	if err != nil {
+		fmt.Fprintln(stderr, err)
+		return 2
+	}
+	if _, err := os.Stat(*out); err == nil {
+		fmt.Fprintf(stderr, "%s already exists\n", *out)
+		return 2
+	}
+	if *rpc != "" {
+		n.RPCURL = *rpc
+	}
+	client := source.Client{URL: n.RPCURL, HTTP: &http.Client{Timeout: time.Minute}}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	defer stop()
+	c, err := client.Fetch(ctx, source.Request{Network: *network, Asset: a, Ledgers: *ledgers, Accounts: *accounts})
+	if err == nil {
+		err = source.Save(*out, c)
+	}
+	if err != nil {
+		fmt.Fprintln(stderr, err)
+		return 2
+	}
+	changes := 0
+	for _, step := range c.Steps {
+		changes += len(step.Changes)
+	}
+	fmt.Fprintf(stdout, "%s on %s: %d accounts, ledgers %d to %d, %d changes\n  from %s\n  saved in %s\n",
+		*asset, *network, len(c.Start.Balances), c.Start.Ledger, c.End.Ledger, changes, n.RPCURL, *out)
+	return 0
 }
 
 // exitCode lets a scheduled job react. A mismatch outranks missing data.

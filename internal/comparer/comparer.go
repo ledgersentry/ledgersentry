@@ -2,6 +2,7 @@
 package comparer
 
 import (
+	"maps"
 	"slices"
 	"strings"
 
@@ -40,6 +41,14 @@ func Check(c ledger.Case) Finding {
 	if err != nil {
 		f.Result, f.Reason = Incomplete, err.Error()
 		return f
+	}
+	if c.Start.Partial {
+		// The changes also name accounts that were not followed. Their balances
+		// at the start are not known, so their sums mean nothing.
+		maps.DeleteFunc(expected, func(account string, _ amount.Amount) bool {
+			_, followed := c.Start.Balances[account]
+			return !followed
+		})
 	}
 	f.Accounts, f.Mismatches = Compare(expected, c.End.Balances)
 	f.Result = Match

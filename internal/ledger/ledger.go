@@ -13,9 +13,12 @@ import (
 )
 
 // Balances is what each account holds after a ledger has closed. An account
-// that is not listed holds nothing.
+// that is not listed holds nothing, unless Partial is set.
 type Balances struct {
-	Ledger   uint32                   `json:"ledger"`
+	Ledger uint32 `json:"ledger"`
+	// Partial means that only the listed accounts were read. Nothing is known
+	// about any other account, so nothing is said about it.
+	Partial  bool                     `json:"partial,omitempty"`
 	Balances map[string]amount.Amount `json:"balances"`
 }
 
@@ -80,6 +83,9 @@ func Load(name string, folder fs.FS) (Case, error) {
 	if c.End.Ledger < c.Start.Ledger {
 		return Case{}, fmt.Errorf("%s: it ends (%d) before it starts (%d)", name, c.End.Ledger, c.Start.Ledger)
 	}
+	if err := c.samePeople(); err != nil {
+		return Case{}, fmt.Errorf("%s: %w", name, err)
+	}
 	for _, step := range c.Steps {
 		for _, change := range step.Changes {
 			if err := change.validate(); err != nil {
@@ -88,6 +94,27 @@ func Load(name string, folder fs.FS) (Case, error) {
 		}
 	}
 	return c, nil
+}
+
+// samePeople makes sure that a partial case follows the same accounts from
+// start to end. An account that is missing on one side would otherwise be
+// taken for an empty one.
+func (c Case) samePeople() error {
+	if c.Start.Partial != c.End.Partial {
+		return errors.New("start.json and end.json must both be partial, or neither")
+	}
+	if !c.Start.Partial {
+		return nil
+	}
+	same := len(c.Start.Balances) == len(c.End.Balances)
+	for account := range c.Start.Balances {
+		_, ok := c.End.Balances[account]
+		same = same && ok
+	}
+	if !same {
+		return errors.New("a partial case must list the same accounts in start.json and end.json")
+	}
+	return nil
 }
 
 // Expected is the answer that a correct checker must give for a case.
