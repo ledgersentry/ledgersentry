@@ -4,7 +4,7 @@ name: Real network
 # outage elsewhere never blocks a contributor.
 on:
   push:
-    branches: [main, read-real-network]
+    branches: [main]
   schedule:
     - cron: "41 4 * * *" # every day
   workflow_dispatch:
@@ -27,7 +27,13 @@ jobs:
           /tmp/ledgersentry fetch --asset USDC:GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN --out /tmp/real/USDC
           /tmp/ledgersentry fetch --asset EURC:GDHU6WRG4IEQXM5NZ4BMPKOXHW76MZM4Y2IEMFDVXBSDP6SJY4ITNPP2 --out /tmp/real/EURC
           /tmp/ledgersentry fetch --asset AQUA:GBNZILSTVQZ4R7IKQDGHYGY2QXL5QOFJYQMXPKWRRM5PAV7Y4M67AQUA --out /tmp/real/AQUA
-      - run: /tmp/ledgersentry check /tmp/real/*
+      # A mismatch may be our mistake or a real flaw, so its details never go into
+      # this public log. A failed run tells the maintainers to look themselves.
+      - run: |
+          code=0
+          /tmp/ledgersentry check --json /tmp/real/* > /tmp/real.json || code=$?
+          jq -r '.[] | "\(.case): \(.result), \(.accounts_checked) accounts, ledgers \(.from_ledger) to \(.to_ledger)"' /tmp/real.json
+          exit "$code"
       - name: Without the changes, real data must not match
         run: |
           cp -r /tmp/real/USDC /tmp/damaged

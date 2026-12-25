@@ -187,6 +187,8 @@ go test -race ./...
 go run ./cmd/ledgersentry verify --sample
 ```
 
+Tests never use the network. Every day, GitHub also [checks three real assets on mainnet](https://github.com/ledgersentry/ledgersentry/actions/workflows/live.yml), and then removes the changes from the real data to prove that the tool notices.
+
 On GitHub, the tool must also give the right answer for every case in [replay-cases](https://github.com/ledgersentry/replay-cases).
 
 ## Roadmap
