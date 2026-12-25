@@ -2,9 +2,9 @@
 
 **Recalculates Stellar balances independently and reports when they do not match the ledger.**
 
-![Status](https://img.shields.io/badge/status-early%20version-yellow.svg) [![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
+[![CI](https://github.com/ledgersentry/ledgersentry/actions/workflows/ci.yml/badge.svg)](https://github.com/ledgersentry/ledgersentry/actions/workflows/ci.yml) ![Status](https://img.shields.io/badge/status-early%20version-yellow.svg) [![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 
-> **Status:** the calculation works on saved data. The tool **cannot read the real Stellar network yet**; that is the most important next step.
+> **Status:** the calculation works on saved data. The tool **cannot read the real Stellar network yet**; that is the most important next step. The [status page](https://github.com/ledgersentry/web) is built but not published.
 
 ## Contents
 
@@ -21,6 +21,16 @@ Validators check that they agree **with each other**. If they all run the same s
 `ledgersentry` is meant to be that second opinion. It takes balances at one moment, applies every recorded change, and works out what the balances should be later. Then it compares the result with what the ledger says.
 
 It is the check a shop does at closing time: money at opening, plus sales, minus refunds, should equal money in the drawer.
+
+## Who it is for
+
+| Person | Question it answers |
+|---|---|
+| Validator | Does a second calculation agree with my ledger? |
+| Exchange or token issuer | Do the balances add up after an incident? |
+| Protocol developer | Does a new version still give the right balances? |
+
+These are the goals. Until the tool can read the real network, it answers them only for saved data.
 
 ## Quick start
 
@@ -147,6 +157,8 @@ internal/sample/       three invented cases
 ```
 
 The code uses only Go's standard library.
+
+[docs/architecture.md](docs/architecture.md) explains how the parts work together, what happens when something fails, and which files to change for common tasks.
 
 ## Tests
 

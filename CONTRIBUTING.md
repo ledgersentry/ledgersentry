@@ -13,6 +13,8 @@ go run ./cmd/ledgersentry check --sample
 
 Both work offline and without a key. Run `gofmt -w .` and `go vet ./...` before you push.
 
+Then read [docs/architecture.md](docs/architecture.md). It shows which files to change for common tasks.
+
 ## Pick an issue
 
 1. Choose an open issue that is not assigned and does not depend on an unfinished one.
