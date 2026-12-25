@@ -44,9 +44,9 @@ go run ./cmd/ledgersentry check --sample
 
 ```text
 healthy: match
-  3 accounts, ledgers 100 to 104
+  3 accounts (3 moved), ledgers 100 to 104
 damaged: mismatch
-  3 accounts, ledgers 100 to 104
+  3 accounts (3 moved), ledgers 100 to 104
   bola: expected 280, the ledger says 270
 missing-ledger: incomplete
   expected ledger 102 but found 103, so no conclusion is possible
@@ -85,7 +85,7 @@ go run ./cmd/ledgersentry fetch --asset USDC:GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2K
 go run ./cmd/ledgersentry check real/USDC
 ```
 
-`fetch` also says how many of the followed balances moved. A match means little if none did.
+`check` also says how many of the followed balances moved. A match means little if none did.
 
 ## How it works
 

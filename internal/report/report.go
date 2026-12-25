@@ -20,7 +20,7 @@ func Text(w io.Writer, findings []comparer.Finding) error {
 			fmt.Fprintf(&b, "  %s, so no conclusion is possible\n", f.Reason)
 			continue
 		}
-		fmt.Fprintf(&b, "  %d accounts, ledgers %d to %d\n", f.Accounts, f.FromLedger, f.ToLedger)
+		fmt.Fprintf(&b, "  %d accounts (%d moved), ledgers %d to %d\n", f.Accounts, f.Moved, f.FromLedger, f.ToLedger)
 		for _, m := range f.Mismatches {
 			fmt.Fprintf(&b, "  %s: expected %s, the ledger says %s\n", m.Account, m.Expected, m.Found)
 		}

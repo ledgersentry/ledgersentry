@@ -25,11 +25,14 @@ const (
 
 // Finding is the answer for one case.
 type Finding struct {
-	Case       string            `json:"case"`
-	Result     Result            `json:"result"`
-	FromLedger uint32            `json:"from_ledger"`
-	ToLedger   uint32            `json:"to_ledger"`
-	Accounts   int               `json:"accounts_checked"`
+	Case       string `json:"case"`
+	Result     Result `json:"result"`
+	FromLedger uint32 `json:"from_ledger"`
+	ToLedger   uint32 `json:"to_ledger"`
+	Accounts   int    `json:"accounts_checked"`
+	// Moved is how many of these accounts had another balance at the end than at
+	// the start. If it is 0, a match says little.
+	Moved      int               `json:"accounts_moved"`
 	Mismatches []ledger.Mismatch `json:"mismatches"`
 	Reason     string            `json:"reason,omitempty"`
 }
@@ -51,6 +54,8 @@ func Check(c ledger.Case) Finding {
 		})
 	}
 	f.Accounts, f.Mismatches = Compare(expected, c.End.Balances)
+	_, moved := Compare(c.Start.Balances, c.End.Balances)
+	f.Moved = len(moved)
 	f.Result = Match
 	if len(f.Mismatches) > 0 {
 		f.Result = Mismatch

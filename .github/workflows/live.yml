@@ -32,7 +32,7 @@ jobs:
       - run: |
           code=0
           /tmp/ledgersentry check --json /tmp/real/* > /tmp/real.json || code=$?
-          jq -r '.[] | "\(.case): \(.result), \(.accounts_checked) accounts, ledgers \(.from_ledger) to \(.to_ledger)"' /tmp/real.json
+          jq -r '.[] | "\(.case): \(.result), \(.accounts_checked) accounts, \(.accounts_moved) moved, ledgers \(.from_ledger) to \(.to_ledger)"' /tmp/real.json
           exit "$code"
       - name: Without the changes, real data must not match
         run: |
