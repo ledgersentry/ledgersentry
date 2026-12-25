@@ -4,7 +4,7 @@
 
 [![CI](https://github.com/ledgersentry/ledgersentry/actions/workflows/ci.yml/badge.svg)](https://github.com/ledgersentry/ledgersentry/actions/workflows/ci.yml) ![Status](https://img.shields.io/badge/status-early%20version-yellow.svg) [![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 
-> **Status:** the tool recalculates real balances of assets such as USDC on mainnet, for up to 200 recently active accounts and a few minutes at a time. It does not check XLM, a whole token or older history yet. The [status page](https://github.com/ledgersentry/web) is built but not published.
+> **Status:** the tool recalculates real balances of assets such as USDC on mainnet, for up to 200 recently active accounts and a few minutes at a time. It does not check XLM, a whole token or older history yet. The daily results are online at **[ledgersentry.github.io/web](https://ledgersentry.github.io/web/)**. The [status page](https://github.com/ledgersentry/web) is built but not published.
 
 ## Contents
 
