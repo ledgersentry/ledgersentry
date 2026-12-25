@@ -189,6 +189,7 @@ func (c Client) events(ctx context.Context, contract string, from, to uint32) ([
 	filters := []any{map[string]any{"type": "contract", "contractIds": []string{contract}}}
 	params := map[string]any{"startLedger": from, "filters": filters, "pagination": map[string]any{"limit": pageSize}}
 	last := ""
+	waited := 0
 	for {
 		var page struct {
 			Events       []event `json:"events"`
@@ -201,6 +202,14 @@ func (c Client) events(ctx context.Context, contract string, from, to uint32) ([
 		}
 		if page.OldestLedger > from {
 			return nil, fmt.Errorf("getEvents: the server keeps nothing before ledger %d, but %d is needed", page.OldestLedger, from)
+		}
+		if page.LatestLedger < to && waited < 20 {
+			// Events are often stored a few seconds later than balances.
+			waited++
+			if err := c.wait(ctx, 3*time.Second); err != nil {
+				return nil, err
+			}
+			continue
 		}
 		if page.LatestLedger < to {
 			return nil, fmt.Errorf("getEvents: the server knows ledgers only up to %d, but %d is needed", page.LatestLedger, to)

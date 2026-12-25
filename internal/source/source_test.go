@@ -148,8 +148,7 @@ type server struct {
 	now        uint32
 	oldest     uint32
 	eventsUpTo uint32
-	hide       bool
-	readings   int
+	behind     int
 	busy       int
 	full       bool
 }
@@ -179,14 +178,13 @@ func (s *server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.now++
 		result = map[string]any{"sequence": s.now}
 	case "getLedgerEntries":
-		s.readings++
 		account := map[string]any{"key": s.v.AccountKey, "xdr": s.v.Account500}
 		held := map[string]any{"key": s.v.ContractKey, "xdr": s.v.ContractBig}
 		result = map[string]any{"latestLedger": s.now, "entries": []any{account, held}}
 	case "getEvents":
 		var events []any
 		add := func(name string, ledger uint32) {
-			if ledger >= q.Params.StartLedger && !(s.hide && q.Params.StartLedger > 100) {
+			if ledger >= q.Params.StartLedger {
 				e := s.v.Events[name]
 				events = append(events, map[string]any{"ledger": ledger, "topic": e.Topic, "value": e.Value, "inSuccessfulContractCall": true})
 			}
@@ -198,6 +196,10 @@ func (s *server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		result = map[string]any{"events": events, "latestLedger": max(s.now, s.eventsUpTo), "oldestLedger": s.oldest}
+		if s.behind > 0 {
+			s.behind--
+			result.(map[string]any)["latestLedger"] = q.Params.StartLedger - 1
+		}
 		if s.eventsUpTo != 0 {
 			result.(map[string]any)["latestLedger"] = s.eventsUpTo
 		}
@@ -219,7 +221,7 @@ func run(t *testing.T, change func(*server)) (ledger.Case, error) {
 }
 
 func TestFetchIsReadBackByCheck(t *testing.T) {
-	c, err := run(t, func(s *server) { s.busy = 2 })
+	c, err := run(t, func(s *server) { s.busy, s.behind = 2, 3 })
 	if err != nil {
 		t.Fatal(err)
 	}
